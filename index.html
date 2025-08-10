@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lab Receiving & Processing Trainer (Single‑file v3)</title>
+  <meta name="description" content="Single‑file trainer with many specimen types, multi‑specimen per patient, late orders, and TAT impact model.">
+  <style>
+*{box-sizing:border-box} :root{--bg:#0d1117;--panel:#0f141a;--ink:#e6edf3;--muted:#9da7b3;--line:#30363d;--btn:#21262d}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#161b22;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:18px}.sub{color:var(--muted);font-size:12px;margin-top:4px}
+.right{display:flex;gap:8px;align-items:center}.stat{border:1px solid var(--line);padding:4px 8px;border-radius:6px}
+.ghost,button{background:var(--btn);border:1px solid var(--line);color:var(--ink);padding:6px 10px;border-radius:6px;cursor:pointer}
+.ghost{background:transparent}.ghost:hover,button:hover{background:#1b212b}
+main{display:grid;grid-template-columns:320px 1fr 400px;gap:12px;padding:12px}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:72vh;display:flex;flex-direction:column}
+.panehead{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.pane h2{margin:0;font-size:16px}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.small{font-size:12px;color:var(--muted)}
+.queue .list{padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:calc(100vh - 260px)}
+.caseCard{border:1px solid var(--line);border-radius:8px;padding:8px;cursor:pointer;background:#0b0f14}.caseCard:hover{background:#101722}
+.caseCard .top{display:flex;justify-content:space-between;align-items:center}
+.badge{font-size:11px;padding:2px 6px;border:1px solid var(--line);border-radius:999px}.badge.stat{border-color:#d29922}.badge.asap{border-color:#58a6ff}.badge.routine{border-color:#6e7681}.badge.err{border-color:#f85149}
+.workspace{padding:8px 10px}.tabs{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}.tab{background:#161b22;border:1px solid var(--line);color:var(--ink);padding:6px 10px;border-radius:6px;cursor:pointer}
+.tab.active{outline:2px solid var(--line)}.tabpage{display:none}.tabpage.active{display:block}.timer{border:1px solid var(--line);padding:4px 8px;border-radius:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:10px}.inner{margin-bottom:8px}
+.actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}a{color:#58a6ff;text-decoration:none}a:hover{text-decoration:underline}
+#feedback{margin-top:8px;min-height:18px;color:#c9d1d9} textarea,select{width:100%;min-height:38px;background:#0b0f14;border:1px solid var(--line);color:#e6edf3;border-radius:8px;padding:8px}
+.sectionTitle{margin:8px 0 4px;font-size:13px;color:#9da7b3;text-transform:uppercase;letter-spacing:.04em}
+.listSmall{font-size:12px;line-height:1.35}
+@media (max-width:1100px){main{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="left">
+    <h1>Lab Receiving & Processing Trainer</h1>
+    <div class="sub">Single‑file v3 • More specimen types • TAT impact</div>
+  </div>
+  <div class="right">
+    <div class="stat"><span id="points">0</span> pts</div>
+    <div class="stat"><span id="casesDone">0</span> cases</div>
+    <div class="stat"><span id="accuracy">100%</span></div>
+    <div class="stat">Avg <span id="avgTime">–</span></div>
+    <button id="helpBtn" class="ghost">Cheatsheet (H)</button>
+    <button id="exportStats" class="ghost">Export stats</button>
+    <button id="resetBtn" class="ghost">Reset</button>
+  </div>
+</header>
+
+<main>
+  <section class="pane queue">
+    <div class="panehead">
+      <h2>Incoming Queue</h2>
+      <div class="controls">
+        <button id="newCases">New Cases (N)</button>
+        <label class="small"><input type="checkbox" id="biasSTAT"> Bias STAT/ASAP</label>
+      </div>
+    </div>
+    <div id="queueList" class="list"></div>
+
+    <div class="sectionTitle" style="padding:0 10px;">Late orders</div>
+    <div class="controls" style="padding:0 10px;">
+      <button id="genLate">Generate late orders</button>
+    </div>
+    <div id="lateList" class="list" style="padding:10px;"></div>
+  </section>
+
+  <section class="pane workspace">
+    <div class="panehead">
+      <h2>Workspace</h2>
+      <div class="timer"><span id="timer">00:00</span></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="receive">Receive</button>
+      <button class="tab" data-tab="specimen">Specimen Inquiry</button>
+      <button class="tab" data-tab="orders">Orders / Consolidate</button>
+      <button class="tab" data-tab="learn">Why / Principles</button>
+      <button class="tab" data-tab="notes">Notes</button>
+    </div>
+
+    <div class="tabpage active" id="tab-receive">
+      <div class="two">
+        <div>
+          <h3>Case Header</h3>
+          <div id="specHeader" class="card"></div>
+          <div class="actions">
+            <button id="btnVerify" title="Verify identifiers (V)">Verify (V)</button>
+            <button id="btnReceive" title="Mark as received (R)">Receive (R)</button>
+            <button id="btnReject" title="Reject (J)">Reject (J)</button>
+          </div>
+          <div id="feedback"></div>
+        </div>
+        <div>
+          <h3>Specimens</h3>
+          <select id="specSwitcher"></select>
+          <h3 style="margin-top:10px;">Flags & Time</h3>
+          <div id="flagsBox" class="card"></div>
+          <h3>Stability & Handling</h3>
+          <div id="stabilityBox" class="card"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpage" id="tab-specimen">
+      <div class="two">
+        <div>
+          <h3>Specimen & Container</h3>
+          <div id="containerInfo" class="card"></div>
+          <h3>Department Routing</h3>
+          <div id="routingInfo" class="card"></div>
+        </div>
+        <div>
+          <h3>Advisor (Consolidation & Add‑on)</h3>
+          <div id="advisor" class="card"></div>
+          <h3>TAT Impact</h3>
+          <div id="tatBox"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpage" id="tab-orders">
+      <div class="two">
+        <div>
+          <h3>Orders on Accessions</h3>
+          <div id="ordersList" class="card"></div>
+        </div>
+        <div>
+          <h3>Consolidation / Add‑on / Send‑out</h3>
+          <div id="consolidatePanel" class="card"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpage" id="tab-learn">
+      <div class="two">
+        <div>
+          <h3>Selected Orders – Principles</h3>
+          <div id="principlesBox" class="card"></div>
+        </div>
+        <div>
+          <h3>Quick Quiz: Why was this ordered?</h3>
+          <div id="quizBox" class="card"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabpage" id="tab-notes">
+      <h3>Case Notes</h3>
+      <textarea id="userNotes" placeholder="What would you document or message? (Not saved automatically)"></textarea>
+    </div>
+  </section>
+
+  <section class="pane score">
+    <h2>Score / QA</h2>
+    <div class="card">
+      <div><b>Points:</b> <span id="points">0</span></div>
+      <div><b>Accuracy:</b> <span id="accuracy">100%</span></div>
+      <div><b>Avg. Time:</b> <span id="avgTime">–</span></div>
+    </div>
+
+    <h2>Send‑outs & Batching</h2>
+    <div class="card">
+      <div class="small">Cutoffs: 10:00 • 14:00 • 18:00 (simulated)</div>
+      <div id="batchList" class="listSmall" style="margin-top:8px;"></div>
+    </div>
+
+    <h2>Dept TAT Averages (session)</h2>
+    <div id="deptTatAvg" class="card small"></div>
+
+    <h2>Cheatsheet</h2>
+    <div id="cheatsheet" class="cheatsheet card">
+      <ul>
+        <li><b>Verify before Receive</b>: name, MRN, DOB, type, collection time, site if relevant.</li>
+        <li><b>Prioritize</b>: STAT → ASAP → Routine. Timers affect score and downstream TAT.</li>
+        <li><b>Reject</b> for: ID mismatch, wrong container, leaking, insufficient volume, stability exceeded, hemolysis (context), unlabeled, underfilled blue.</li>
+        <li><b>Consolidate</b> only departments in <b>Merge</b>; keep <b>COAG/MICRO/VIRO/BBK/PATH/SENDOUT</b> separate.</li>
+        <li><b>Add‑ons</b>: correct tube + within window + test supports add‑on (advisor shows eligibility).</li>
+        <li><b>CSF tubes (typical)</b>: 1—Chem/Immuno, 2—Heme, 3—Micro (plate), 4—Special/confirm.</li>
+      </ul>
+    </div>
+    <div class="small">Training only. Follow your lab's SOP & Cerner workflows.</div>
+  </section>
+</main>
+
+<footer>
+  <div>© <span id="year"></span> Lab Trainer • All scenarios synthetic • Single‑file v3</div>
+</footer>
+
+<script id="tests-json" type="application/json">
+{"containers":{"PST":{"name":"Plasma (Green, Li Heparin)","handling":"Spin promptly; invert.","addon_window_h":8},"SST":{"name":"Serum (Gold, Gel)","handling":"Clot then spin.","addon_window_h":8},"LAV":{"name":"EDTA (Lavender)","handling":"Invert well; no clots.","addon_window_h":24},"BLU":{"name":"Sodium Citrate (Light Blue)","handling":"9:1 fill; keep separate.","addon_window_h":4},"GREY":{"name":"NaF/KOx (Grey)","handling":"Fluoride oxalate; lactate/glucose.","addon_window_h":6},"URNCUP":{"name":"Urine Cup","handling":"Fridge if >2h delay.","addon_window_h":0},"STOOL":{"name":"Stool Container","handling":"Seal; temp per test.","addon_window_h":0},"SPUTUM":{"name":"Sterile Cup (Sputum)","handling":"Prompt to Micro.","addon_window_h":0},"ANAER":{"name":"Anaerobic Transport","handling":"Avoid air exposure.","addon_window_h":0},"CSF":{"name":"CSF Sterile Tube","handling":"Hand-carry; plate tube 3.","addon_window_h":0},"BCB":{"name":"Blood Culture Bottles","handling":"Do not refrigerate.","addon_window_h":0},"ESWAB":{"name":"eSwab/Amies","handling":"Room temp to Micro.","addon_window_h":0},"NPV":{"name":"NP Viral Swab (UTM)","handling":"Refrigerate if delay.","addon_window_h":0},"FORMALIN":{"name":"10% NBF Formalin","handling":"Fix tissue; not for culture.","addon_window_h":0}},"tests":[{"code":"BMP","dept":"CHEM","specimen":["Blood"],"containers":["PST","SST"],"principle":"Electrolytes/renal.","why":["Electrolytes/renal status","Diuretics/dehydration"]},{"code":"LACT","dept":"CHEM","specimen":["Blood"],"containers":["GREY","PST"],"principle":"Tissue hypoperfusion; sepsis.","why":["Sepsis marker","Metabolic acidosis severity"]},{"code":"TROP","dept":"CHEM","specimen":["Blood"],"containers":["PST","SST"],"principle":"Cardiac injury; ACS.","why":["Suspected ACS","Chest pain risk"]},{"code":"CBC","dept":"HEME","specimen":["Blood"],"containers":["LAV"],"principle":"RBC/WBC/PLT counts.","why":["Anemia","Infection","Thrombocytopenia"]},{"code":"PT/INR","dept":"COAG","specimen":["Blood"],"containers":["BLU"],"principle":"Extrinsic; warfarin.","why":["Monitor warfarin","Bleeding risk/liver"]},{"code":"PTT","dept":"COAG","specimen":["Blood"],"containers":["BLU"],"principle":"Intrinsic; heparin.","why":["UF heparin monitoring","Bleeding tendency"]},{"code":"DDIMER","dept":"COAG","specimen":["Blood"],"containers":["BLU"],"principle":"Fibrin degradation; VTE.","why":["Low-risk DVT/PE rule-out","DIC patterns"]},{"code":"GLU F","dept":"CHEM","specimen":["Blood"],"containers":["GREY"],"principle":"Fluoride oxalate glucose.","why":["Accurate glucose w/ delay"]},{"code":"BETA\u2011HCG U","dept":"CHEM","specimen":["Urine"],"containers":["URNCUP"],"principle":"Qual hCG.","why":["Pregnancy detection"]},{"code":"UAN","dept":"UA","specimen":["Urine"],"containers":["URNCUP"],"principle":"Dipstick + micro.","why":["Hematuria/proteinuria","UTI screen"]},{"code":"UCX","dept":"MICRO","specimen":["Urine"],"containers":["URNCUP"],"principle":"Quant urine culture.","why":["Suspected UTI","Dysuria/fever"]},{"code":"STOOL CX","dept":"MICRO","specimen":["Stool"],"containers":["STOOL"],"principle":"Bacterial diarrhea.","why":["Enteric pathogens"]},{"code":"C DIFF PCR","dept":"MICRO","specimen":["Stool"],"containers":["STOOL"],"principle":"Toxigenic C. diff NAAT.","why":["Abx\u2011assoc diarrhea","Colitis"]},{"code":"AFB CX","dept":"MICRO","specimen":["Sputum"],"containers":["SPUTUM"],"principle":"TB/NTM culture.","why":["TB/NTM eval"]},{"code":"RESP PCR","dept":"VIRO","specimen":["NP Swab"],"containers":["NPV"],"principle":"Resp viruses multiplex.","why":["Viral cause","Isolation/antivirals"]},{"code":"MRSA PCR","dept":"VIRO","specimen":["Nasal Swab"],"containers":["ESWAB","NPV"],"principle":"Colonization screen.","why":["Pre\u2011op screen","Isolation decisions"]},{"code":"WOUND CX ANA","dept":"MICRO","specimen":["Wound"],"containers":["ANAER"],"principle":"Anaerobic culture.","why":["Deep abscess","Surgery planning"]},{"code":"CSF CULTURE","dept":"MICRO","specimen":["CSF"],"containers":["CSF"],"principle":"CSF culture \u00b1 Gram.","why":["Suspected meningitis"]},{"code":"CSF GRAM","dept":"MICRO","specimen":["CSF"],"containers":["CSF"],"principle":"Rapid prelim.","why":["Immediate therapy guidance"]},{"code":"SURG PATH","dept":"PATH","specimen":["Tissue"],"containers":["FORMALIN"],"principle":"Histopathology.","why":["Dx/staging/margins"]},{"code":"CRYSTALS","dept":"SENDOUT","specimen":["Synovial Fluid"],"containers":["URNCUP"],"principle":"Gout/CPPD crystals.","why":["Gout vs CPPD"]},{"code":"CALPRO","dept":"SENDOUT","specimen":["Stool"],"containers":["STOOL"],"principle":"Fecal calprotectin.","why":["IBD activity"]}]}
+</script>
+<script>
+
+const $=(s)=>document.querySelector(s), $$=(s)=>Array.from(document.querySelectorAll(s));
+const DATA = JSON.parse(document.getElementById('tests-json').textContent);
+const DEFAULT_POLICY = {
+  timeTargetsSec:{ROUTINE:180,ASAP:120,STAT:60},
+  consolidate:{merge:['CHEM','HEME','SERO','UA'], keep:['COAG','MICRO','VIRO','BBK','PATH','SENDOUT']},
+  addOnWindowsHours:{CHEM:8,HEME:24,COAG:4,UA:0,MICRO:0,VIRO:0},
+  csf:{tubeConvention:'1—Chem/Immuno, 2—Heme, 3—Micro, 4—Special', plateTube:3},
+  batching:{cutoffs:['10:00','14:00','18:00'], services:['SENDOUT','PATH']},
+  baseTATmin:{CHEM:60, HEME:45, COAG:45, UA:60, MICRO:120, VIRO:180, PATH:1440, SENDOUT:4320}
+};
+const SPEC_TYPES=['Blood','Urine','CSF','Body fluid','Wound','NP Swab','Nasal Swab','Sputum','Stool','Tissue','Synovial Fluid','Pleural Fluid','Peritoneal Fluid','BAL'];
+const DEFAULT_CONTAINER={Blood:['PST','SST','LAV','BLU','BCB','GREY'],Urine:['URNCUP'],CSF:['CSF'],'Body fluid':['URNCUP','CSF'],Wound:['ESWAB','ANAER'],'NP Swab':['NPV'],'Nasal Swab':['ESWAB','NPV'],Sputum:['SPUTUM'],Stool:['STOOL'],Tissue:['FORMALIN'],'Synovial Fluid':['URNCUP'],'Pleural Fluid':['URNCUP'],'Peritoneal Fluid':['URNCUP'],BAL:['URNCUP']};
+
+const state={queue:[],activeIndex:null,activeSpecimenIdx:0,start:null,timer:null,stats:load('stats')||{points:0,done:0,correct:0,times:[],deptTAT:{}},late:[]};
+function save(k,v){localStorage.setItem('labtrainer_'+k,JSON.stringify(v))} function load(k){try{return JSON.parse(localStorage.getItem('labtrainer_'+k))}catch(e){return null}}
+function pick(a){return a[Math.floor(Math.random()*a.length)]} function rnd(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+function fmt(sec){sec=Math.max(0,Math.floor(sec));const m=String(Math.floor(sec/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');return `${m}:${s}`}
+
+function genCase(bias=false){
+  const pri= bias? ['STAT','ASAP','STAT','ROUTINE']: ['ROUTINE','ROUTINE','ASAP','STAT'];
+  const patient={name:`${pick(['Alex','Sam','Jordan','Riley','Taylor','Casey','Jamie','Morgan','Avery','Quinn'])} ${pick(['Lee','Nguyen','Garcia','Patel','Chen','Kim','Johnson','Brown','Martinez','Davis'])}`,
+    mrn:String(rnd(1000000,9999999)), dob:new Date(1965+rnd(0,50),rnd(0,11),rnd(1,28)).toISOString().slice(0,10)};
+  const location=pick(['ED','ICU','OR','NICU','T4','T5','OPD','2M']);
+  const priority=pick(pri); const collectedBase=Date.now()-rnd(5,360)*60000;
+  const specimens=[]; const n=rnd(1,2);
+  for(let i=0;i<n;i++){
+    const st=pick(SPEC_TYPES), container=pick(DEFAULT_CONTAINER[st]||['URNCUP']); const collectedAt=collectedBase-rnd(0,30)*60000;
+    const viable=DATA.tests.filter(t=>t.specimen.includes(st)&&t.containers.includes(container)); const orders=[]; const cnt=Math.min(4,Math.max(1,viable.length||1));
+    for(let k=0;k<rnd(1,cnt);k++){ const t=pick(viable.length?viable:DATA.tests); if(!orders.find(o=>o.code===t.code)) orders.push({dept:t.dept,code:t.code}); }
+    const accessions=[]; for(let j=0;j<rnd(1,2);j++) accessions.push({accId:'A'+rnd(100000,999999),orders:[]}); for(const od of orders) pick(accessions).orders.push(od);
+    const flags=[]; if(Math.random()<0.12)flags.push('Hemolyzed'); if(Math.random()<0.08)flags.push('Leaking'); if(Math.random()<0.14)flags.push('Insufficient volume'); if(Math.random()<0.07)flags.push('ID mismatch'); if(container==='BLU'&&Math.random()<0.5)flags.push('Blue not full'); if(location==='NICU'&&st!=='CSF'&&Math.random()<0.5)flags.push('Pediatric micro-volume');
+    specimens.push({specimenType:st,container,collectedAt,accessions,flags,csfTubes: st==='CSF'? rnd(1,4):0});
+  }
+  return {patient,location,priority,specimens};
+}
+
+function seed(){ state.queue=[]; for(let i=0;i<6;i++) state.queue.push(genCase($('#biasSTAT').checked)); state.activeIndex=null; state.activeSpecimenIdx=0; renderQueue(); clearWS(); renderLate(); renderScore();}
+function renderQueue(){ const box=$('#queueList'); box.innerHTML=''; state.queue.forEach((c,i)=>{ const flags=c.specimens.some(s=>s.flags.length)?'<span class="badge err">Flags</span>':''; const pri=c.priority==='STAT'?'stat':(c.priority==='ASAP'?'asap':'routine'); const spec=c.specimens.map(s=>s.specimenType).join(', ');
+  const firstCont=DATA.containers[c.specimens[0].container]?.name||c.specimens[0].container;
+  const el=document.createElement('div'); el.className='caseCard'; el.innerHTML=`<div class="top"><div><b>${c.patient.name}</b> • MRN ${c.patient.mrn}</div><div><span class="badge ${pri}">${c.priority}</span> ${flags}</div></div><div>${spec} • ${firstCont}</div><div>From: ${c.location}</div>`; el.addEventListener('click',()=>{state.activeIndex=i; state.activeSpecimenIdx=0; openCase();}); box.appendChild(el); });}
+
+function clearWS(){ ['specHeader','flagsBox','stabilityBox','containerInfo','routingInfo','fluidInfo','ordersList','consolidatePanel','principlesBox','quizBox','advisor','tatBox'].forEach(id=>{$('#'+id).innerHTML=''}); $('#specSwitcher').innerHTML=''; $('#feedback').textContent=''; $('#timer').textContent='00:00'; if(state.timer) clearInterval(state.timer); }
+function openCase(){ const c=state.queue[state.activeIndex]; if(!c) return; const s=c.specimens[state.activeSpecimenIdx]||c.specimens[0];
+  switchTab('receive'); state.start=performance.now(); if(state.timer) clearInterval(state.timer); state.timer=setInterval(()=>{$('#timer').textContent=fmt((performance.now()-state.start)/1000)},250);
+  $('#specSwitcher').innerHTML=c.specimens.map((sp,i)=>`<option value="${i}" ${i===state.activeSpecimenIdx?'selected':''}>Specimen ${i+1}: ${sp.specimenType} (${DATA.containers[sp.container]?.name||sp.container})</option>`).join('');
+  $('#specSwitcher').onchange=(e)=>{state.activeSpecimenIdx=parseInt(e.target.value,10); openCase();}
+  $('#specHeader').innerHTML=`<div><b>${c.patient.name}</b> (DOB ${c.patient.dob})</div><div><b>MRN:</b> ${c.patient.mrn}</div><div><b>Priority:</b> ${c.priority} • <b>From:</b> ${c.location}</div><div><b>Specimen:</b> ${s.specimenType} • <b>Container:</b> ${(DATA.containers[s.container]?.name||s.container)}</div><div><b>Collected:</b> ${new Date(s.collectedAt).toLocaleString()}</div>`;
+  const ageH=Math.round((Date.now()-s.collectedAt)/3600000);
+  $('#flagsBox').innerHTML=s.flags.length? s.flags.map(f=>`<div>⚠️ ${f}</div>`).join(''):'<div>No flags.</div>';
+  $('#stabilityBox').innerHTML=`<div>Specimen age: ~${ageH}h</div><div>CSF: ${DEFAULT_POLICY.csf.tubeConvention}. Plate ${DEFAULT_POLICY.csf.plateTube} for Micro.</div>`;
+  $('#containerInfo').innerHTML=`<div><b>${(DATA.containers[s.container]?.name||s.container)}</b></div><div>${DATA.containers[s.container]?.handling||''}</div>`;
+  $('#routingInfo').innerHTML=`<div><b>Route:</b> ${routeSummary(s)}</div><div class="small">Merge: ${DEFAULT_POLICY.consolidate.merge.join(', ')} • Keep separate: ${DEFAULT_POLICY.consolidate.keep.join(', ')}</div>`;
+  $('#fluidInfo').innerHTML=(s.specimenType==='CSF')?`<div>Tubes received: ${s.csfTubes||'n/a'}.</div>`:'<div>—</div>';
+  renderOrders(s); renderAdvisor(s); renderPrinciples(s); renderQuiz(s); renderTATAdvisor(s,c.priority,ageH);
+}
+
+function routeSummary(s){ const depts=new Set(); s.accessions.forEach(a=>a.orders.forEach(o=>depts.add(o.dept))); const keep=[],merge=[]; depts.forEach(d=>DEFAULT_POLICY.consolidate.keep.includes(d)?keep.push(d):merge.push(d)); return `Merge: ${merge.join(', ')||'—'} • Keep separate: ${keep.join(', ')||'—'}`; }
+
+function renderOrders(s){ $('#ordersList').innerHTML = s.accessions.map(a=>`<div class="card inner"><b>${a.accId}</b><br>${a.orders.map(o=>`${o.dept}: <b>${o.code}</b>`).join('<br>')||'<i>No orders</i>'}</div>`).join('');
+  $('#consolidatePanel').innerHTML=`<div class="sectionTitle">Consolidation</div><div>Select primary accession:</div><select id="primaryAcc">${s.accessions.map(a=>`<option>${a.accId}</option>`).join('')}</select><div class="small">Only ${DEFAULT_POLICY.consolidate.merge.join('/')} move.</div><div class="sectionTitle">Add‑on</div><div>Tries CHEM add‑on if PST/SST and within window.</div><div class="actions"><button id="btnConsolidate">Consolidate (C)</button><button id="btnAddOn">Try Add‑On (A)</button><button id="btnQueueSendout">Queue send‑out</button></div>`;
+  $('#btnConsolidate').onclick=()=>consolidateAction(s); $('#btnAddOn').onclick=()=>addonAction(s); $('#btnQueueSendout').onclick=()=>queueSendout(s);
+}
+
+function renderAdvisor(s){ const can=[], keep=[]; s.accessions.forEach(a=>a.orders.forEach(o=> (DEFAULT_POLICY.consolidate.merge.includes(o.dept)?can:keep).push(`${o.dept} ${o.code}`) )); const ageH=Math.round((Date.now()-s.collectedAt)/3600000);
+  const addOK=(['PST','SST'].includes(s.container) && ageH <= (DEFAULT_POLICY.addOnWindowsHours.CHEM||8));
+  $('#advisor').innerHTML=`<div class="card"><div class="sectionTitle">Advisor</div><div><b>Will consolidate:</b> ${can.join(', ')||'—'}</div><div><b>Kept separate:</b> ${keep.join(', ')||'—'}</div><div><b>Add‑on eligible now?</b> ${addOK?'Yes ✅':'No ❌'} <span class="small">(Container ${s.container}, age ~${ageH}h, window ${(DEFAULT_POLICY.addOnWindowsHours.CHEM||8)}h)</span></div></div>`;
+}
+
+function renderTATAdvisor(s,priority,ageH){
+  // Estimate downstream TAT impact based on your processing time vs target & batching for PATH/SENDOUT
+  const base=DEFAULT_POLICY.baseTATmin;
+  const depts=new Set(); s.accessions.forEach(a=>a.orders.forEach(o=>depts.add(o.dept)));
+  const tgt=DEFAULT_POLICY.timeTargetsSec[priority]||120; const elapsed = state.start ? (performance.now()-state.start)/1000 : 0;
+  const delayMin = Math.max(0, Math.round(elapsed - tgt)/60);
+  const rows=[];
+  depts.forEach(d=>{
+    let est = base[d]||60;
+    // add your intake delay proportionally (cap factor for long-TAT services)
+    const factor = (d==='PATH'||d==='SENDOUT')? 0.25 : 1;
+    est += Math.round(delayMin*factor);
+    // batching effect for PATH/SENDOUT (simulate next cutoff adds 60–180 min)
+    if (['PATH','SENDOUT'].includes(d)){
+      const add = (delayMin>0)? (60 + (delayMin%120)) : 0;
+      est += add;
+    }
+    rows.push(`<div>${d}: ~${est} min</div>`);
+    // track cumulative dept TAT avg
+    const rec = state.stats.deptTAT[d]||{sum:0,count:0}; rec.sum+=est; rec.count++; state.stats.deptTAT[d]=rec;
+  });
+  $('#tatBox').innerHTML = `<div class="card"><div class="sectionTitle">TAT impact (est.)</div>${rows.join('')||'<div>—</div>'}<div class="small">Your intake time beyond the ${priority} target adds delay. PATH/SENDOUT also incur batching/courier overhead.</div></div>`;
+}
+
+function verifyAction(){ const s=getSpec(); if(!s) return; if(s.flags.includes('ID mismatch')){toast('Verification failed: ID mismatch'); score(-5)} else {toast('Identifiers verified ✅'); score(2)} }
+function receiveAction(){ const s=getSpec(); if(!s) return; if(s.flags.includes('ID mismatch')) return finish(false,'Do not receive: ID mismatch → Reject.'); if(s.flags.includes('Leaking')) return finish(false,'Leaking → Reject & recollect.'); if(s.container==='BLU'&&s.flags.includes('Blue not full')) return finish(false,'Underfilled blue top → reject.');
+  toast('Received. Proceed to consolidation/add‑ons.'); score(3); }
+function rejectAction(){ const s=getSpec(); if(!s) return; const legit=['ID mismatch','Leaking','Insufficient volume','Blue not full']; const ok=s.flags.some(f=>legit.includes(f)); ok? finish(true,'Rejected with documentation ✅'): finish(false,'Unnecessary rejection.'); if(ok) score(3); else score(-6); }
+
+function consolidateAction(s){ const primary=$('#primaryAcc').value; const p=s.accessions.find(a=>a.accId===primary); if(!p){toast('Primary not found');return} let moved=0,block=0;
+  for(const a of s.accessions){ if(a.accId===primary) continue; const remain=[]; for(const o of a.orders){ if(DEFAULT_POLICY.consolidate.merge.includes(o.dept)){ p.orders.push(o); moved++; } else remain.push(o); } a.orders=remain; }
+  renderOrders(s); renderAdvisor(s); moved? finish(true,`Consolidated ${moved}. ${block?block+' kept separate.':''}`) : finish(false,'No compatible orders to consolidate.'); if(moved) score(4); else score(-2);
+}
+function addonAction(s){ const ageH=(Date.now()-s.collectedAt)/3600000; const win=DEFAULT_POLICY.addOnWindowsHours.CHEM||8; const ok=(['PST','SST'].includes(s.container) && ageH<=win);
+  ok? (score(3), finish(true,'Add‑on accepted.')) : (score(-3), finish(false,'Add‑on rejected (outside window/incompatible).')); }
+function queueSendout(s){ const so=[]; s.accessions.forEach(a=>a.orders.forEach(o=>{ if(['SENDOUT','PATH'].includes(o.dept)) so.push(`${o.dept}:${o.code}`)})); if(!so.length){toast('No SENDOUT/PATH orders.');return}
+  const list=load('batches')||[]; const c=state.queue[state.activeIndex]; list.push({patient:c.patient, items:so, time:new Date().toLocaleTimeString()}); save('batches',list); renderBatches(); toast('Queued for send‑out batching.'); }
+
+function getSpec(){ const c=state.queue[state.activeIndex]; if(!c){toast('No case open'); return null} const s=c.specimens[state.activeSpecimenIdx]; if(!s){toast('No specimen selected'); return null} return s; }
+function finish(correct,msg){ const c=state.queue[state.activeIndex]; if(!c) return; const s=c.specimens[state.activeSpecimenIdx];
+  // scoring for time vs target
+  const tgt=DEFAULT_POLICY.timeTargetsSec[c.priority]||120; const elapsed=(performance.now()-state.start)/1000; if(elapsed<=tgt) score(3); else score(-1);
+  state.stats.done++; if(correct) state.stats.correct++; state.stats.times.push(elapsed);
+  // remove specimen / case
+  c.specimens.splice(state.activeSpecimenIdx,1); if(c.specimens.length===0){ state.queue.splice(state.activeIndex,1); state.activeIndex=null; } else { state.activeSpecimenIdx=0; }
+  renderQueue(); $('#feedback').textContent=msg||''; renderScore(); save('stats',state.stats); clearInterval(state.timer);
+}
+
+function score(delta){ state.stats.points=Math.max(0,(state.stats.points||0)+delta); renderScore(); save('stats',state.stats); }
+function renderScore(){ $('#points').textContent=state.stats.points||0; $('#casesDone').textContent=state.stats.done||0; const acc=(state.stats.done? Math.round(100*(state.stats.correct/state.stats.done)):100); $('#accuracy').textContent=acc+'%'; const avg=state.stats.times?.length? (state.stats.times.reduce((a,b)=>a+b,0)/state.stats.times.length):0; $('#avgTime').textContent=avg?avg.toFixed(1)+'s':'–';
+  // Dept TAT averages
+  const tat=state.stats.deptTAT||{}; const rows=Object.keys(tat).map(d=>`${d}: ~${Math.round(tat[d].sum/tat[d].count)} min`).join('<br>'); $('#deptTatAvg').innerHTML = rows || '—';
+}
+
+function renderBatches(){ const target=$('#batchList'); const list=load('batches')||[]; target.innerHTML=list.slice(-10).map(it=>`<div class="card inner listSmall"><div><b>${it.patient.name}</b> • MRN ${it.patient.mrn}</div><div>${it.items.join(', ')}</div><div>Queued: ${it.time}</div></div>`).join('') || '<div class="small">No items queued.</div>'; }
+
+function simulateLate(){ state.late = state.queue.slice(0,3).flatMap(c=> c.specimens.slice(0,1).map(s=>({patient:c.patient,mrn:c.patient.mrn,specimenType:s.specimenType,container:s.container,collectedAt:s.collectedAt,requestCode:pick(['BMP','LACT','TROP','CBC','DDIMER']),priority:pick(['ROUTINE','ASAP'])}))); renderLate(); }
+function renderLate(){ const list=$('#lateList'); if(!list) return; if(!state.late.length){ list.innerHTML='<div class="small">No late orders yet. Click "Generate late orders".</div>'; return; }
+  list.innerHTML=state.late.map((o,i)=>`<div class="card inner listSmall"><div><b>${o.patient.name}</b> • MRN ${o.mrn}</div><div>${o.requestCode} add‑on • ${o.priority}</div><div>${o.specimenType} • ${DATA.containers[o.container]?.name||o.container}</div><div>Collected: ${new Date(o.collectedAt).toLocaleString()}</div><div class="actions"><button data-i="${i}" class="btnLate">Open add‑on</button></div></div>`).join('');
+  $$('.btnLate').forEach(b=> b.onclick=()=>{ const i=parseInt(b.dataset.i,10); const o=state.late[i]; const caseObj={patient:o.patient,location:'Unit/Clin',priority:o.priority,specimens:[{specimenType:o.specimenType,container:o.container,collectedAt:o.collectedAt,accessions:[{accId:'A'+rnd(100000,999999),orders:[]}],flags:[],csfTubes:0}]}; state.queue.unshift(caseObj); state.activeIndex=0; state.activeSpecimenIdx=0; openCase(); });
+}
+
+function switchTab(tab){ $$('.tab').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab)); $$('.tabpage').forEach(p=>p.classList.toggle('active', p.id==='tab-'+tab)); }
+function bind(){
+  $$('.tab').forEach(b=> b.onclick=()=>switchTab(b.dataset.tab));
+  $('#newCases').onclick=seed; $('#helpBtn').onclick=()=>{$('#cheatsheet').style.display='block'};
+  $('#resetBtn').onclick=()=>{ if(confirm('Reset saved stats?')){ localStorage.removeItem('labtrainer_stats'); localStorage.removeItem('labtrainer_stats_v3'); localStorage.removeItem('labtrainer_batches'); location.reload(); } };
+  $('#exportStats').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(state.stats,null,2)],{type:'application/json'})); a.download='lab_trainer_stats.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),500) };
+  $('#btnVerify').onclick=verifyAction; $('#btnReceive').onclick=receiveAction; $('#btnReject').onclick=rejectAction;
+  $('#genLate').onclick=simulateLate; renderBatches();
+  // hotkeys
+  document.addEventListener('keydown',e=>{const k=e.key.toLowerCase(); if(k==='n') seed(); if(k==='v') verifyAction(); if(k==='r') receiveAction(); if(k==='j') rejectAction();});
+}
+
+function toast(msg){ $('#feedback').textContent=msg; setTimeout(()=>$('#feedback').textContent='',4000); }
+
+// Learning panes
+function renderPrinciples(s){ const all=s.accessions.flatMap(a=>a.orders); const out=all.map(o=>{ const t=DATA.tests.find(tt=>tt.code===o.code)||{}; return `<div><b>${o.code}</b> • <span class="small">${o.dept}</span><br>${t.principle||''}<br><span class="small">${(t.why||[]).join(' • ')}</span></div>`}).join('<hr>'); $('#principlesBox').innerHTML=out||'<div>No orders.</div>'; }
+function renderQuiz(s){ const orders=s.accessions.flatMap(a=>a.orders); if(!orders.length){ $('#quizBox').innerHTML='<div>No orders to quiz.</div>'; return; } const od=pick(orders); const t=DATA.tests.find(tt=>tt.code===od.code)||{}; const choices=(t.why||[]).map((txt,i)=>`<label style="display:block;margin:.25rem 0"><input type="checkbox" value="${i}"> ${txt}</label>`).join('');
+  $('#quizBox').innerHTML=`<div><b>${od.code}</b> — Why?</div><form id="qf">${choices}<div class="actions"><button type="submit">Check</button></div><div id="qfb" class="small"></div></form>`;
+  $('#qf').onsubmit=(e)=>{ e.preventDefault(); const sel=$$('#qf input:checked').map(x=>parseInt(x.value,10)); if(sel.length) { score(5); $('#qfb').textContent='✅ Nice — keep going! (+5 pts)'; } else { $('#qfb').textContent='Try again: pick at least one reason.'; } };
+}
+
+window.addEventListener('load',()=>{ $('#year').textContent=new Date().getFullYear(); bind(); seed(); renderScore(); });
+
+</script>
+</body>
+</html>
